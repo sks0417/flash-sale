@@ -1,0 +1,92 @@
+# Flash Sale: Kafka + KEDA on Kubernetes
+
+CSE 4207 final project. A flash-sale ticketing backend: the gateway reserves stock atomically in Redis, publishes orders to Kafka, and consumers write them to Postgres.
+
+Current stage: **Docker Compose MVP** (infrastructure ready; gateway and consumer in progress).
+
+## Prerequisites
+
+- Docker Desktop (Windows: WSL 2 backend), with at least 4 GB of memory under *Settings → Resources*
+- Nothing else: Kafka, Redis and Postgres all run as containers
+
+## Start the infrastructure
+
+```powershell
+docker compose up -d
+docker compose ps
+```
+
+The first run downloads the images (about 1 GB). `kafka`, `redis` and `postgres` should show `healthy`, and `kafka-init` should show `Exited (0)`.
+
+Stop and wipe all data (nothing is persisted, so every start is a clean state):
+
+```powershell
+docker compose down
+```
+
+## Check the infrastructure
+
+Run in PowerShell from the project folder:
+
+```powershell
+# Kafka: topic "orders" exists with 10 partitions
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic orders
+
+# Kafka: send one message and read it back
+"hello" | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic orders
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic orders --from-beginning --max-messages 1
+
+# Postgres: the orders table exists
+docker compose exec postgres psql -U app -d flashsale -c "\d orders"
+
+# Redis: replies PONG
+docker compose exec redis redis-cli ping
+```
+
+Run `docker compose down` afterwards so the test message does not stay in the topic.
+
+## Connection settings
+
+| Service | From another container | From the host (local dev) |
+|---|---|---|
+| Kafka | `kafka:9092` | `localhost:29092` |
+| Redis | `redis://redis:6379/0` | `redis://localhost:6379/0` |
+| Postgres | `postgresql://app:app@postgres:5432/flashsale` | `postgresql://app:app@localhost:5432/flashsale` |
+
+Services read these from environment variables: `KAFKA_BOOTSTRAP`, `REDIS_URL`, `DATABASE_URL`.
+
+## Interface contract
+
+**Gateway API**
+
+`POST /orders` with body `{"user_id": "...", "item_id": "ticket-1"}`
+
+| Result | Status | Body |
+|---|---|---|
+| Accepted | `202` | `{"order_id": "<uuid>"}` |
+| Sold out | `409` | `{"error": "sold_out"}` |
+| Already bought | `409` | `{"error": "duplicate"}` |
+
+**Redis keys**
+
+| Key | Type | Meaning |
+|---|---|---|
+| `stock:{item_id}` | string (int) | Remaining stock |
+| `buyers:{item_id}` | set | User IDs that already bought |
+
+The check-duplicate, check-stock, decrement and add-buyer steps run in one Lua script so they are atomic.
+
+**Kafka**
+
+- Topic `orders`, 10 partitions (the upper bound on parallel consumers)
+- Key: `order_id`
+- Value (JSON): `{"order_id": "<uuid>", "user_id": "...", "item_id": "...", "created_at": "<ISO 8601>"}`
+- Consumer group: `order-consumers`
+
+**Postgres**
+
+Table `orders(order_id UUID PRIMARY KEY, user_id, item_id, created_at)`. Consumers insert with `ON CONFLICT (order_id) DO NOTHING` and commit the Kafka offset only after the insert succeeds, so redelivered messages are harmless.
+
+## Configuration
+
+All tunable values live in `.env` (`ITEM_ID`, `STOCK`, topic name and partition count, Postgres credentials).
