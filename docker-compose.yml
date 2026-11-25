@@ -111,3 +111,17 @@ services:
     deploy:
       replicas: 3 # 3 consumers share the 10 partitions of "orders"
     restart: on-failure
+
+  # Load generator, only started on demand: docker compose run --rm k6
+  k6:
+    image: grafana/k6:2.3.0
+    profiles: ["tools"]
+    volumes:
+      - ./loadtest:/scripts:ro
+    environment:
+      BASE_URL: http://gateway:8000
+      ITEM_ID: ${ITEM_ID}
+    command: ["run", "/scripts/flash-sale.js"]
+    depends_on:
+      gateway:
+        condition: service_healthy

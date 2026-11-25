@@ -24,6 +24,24 @@ Stop and wipe all data (nothing is persisted, so every start is a clean state):
 docker compose down
 ```
 
+## Run the demo
+
+Needs Python 3 on the host (standard library only, nothing to install). With the stack up:
+
+```powershell
+python scripts/demo.py
+```
+
+This runs three steps, which also work on their own:
+
+| Script | What it does |
+|---|---|
+| `python scripts/reset.py` | Puts `STOCK` tickets back on sale and empties the `orders` table |
+| `docker compose run --rm k6` | 500 users buy at the same moment; the first 20 try twice (`loadtest/flash-sale.js`) |
+| `python scripts/verify.py` | Waits until Kafka is drained, then checks no overselling, no duplicate buyers, every reservation persisted; prints PASS or FAIL |
+
+Change the crowd size with `docker compose run --rm -e BUYERS=2000 k6`, or the ticket count with `STOCK` in `.env`.
+
 ## Place an order by hand
 
 ```powershell
