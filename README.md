@@ -2,7 +2,7 @@
 
 CSE 4207 final project. A flash-sale ticketing backend: the gateway reserves stock atomically in Redis, publishes orders to Kafka, and consumers write them to Postgres.
 
-Current stage: **Docker Compose MVP** (infrastructure ready; gateway and consumer in progress).
+Current stage: **Docker Compose MVP**: gateway, Kafka, consumers (3 replicas), Redis and Postgres run end to end.
 
 ## Prerequisites
 
@@ -23,6 +23,24 @@ Stop and wipe all data (nothing is persisted, so every start is a clean state):
 ```powershell
 docker compose down
 ```
+
+## Place an order by hand
+
+```powershell
+# Put 3 tickets on sale
+docker compose exec redis redis-cli SET stock:ticket-1 3
+
+# Order one (202 with an order_id)
+Invoke-RestMethod -Method Post -Uri http://localhost:8000/orders -ContentType "application/json" -Body '{"user_id": "alice", "item_id": "ticket-1"}'
+
+# The consumers wrote it to Postgres
+docker compose exec postgres psql -U app -d flashsale -c "SELECT * FROM orders"
+
+# Which consumer wrote which partitions
+docker compose logs consumer
+```
+
+After code changes, rebuild with `docker compose up -d --build`.
 
 ## Check the infrastructure
 

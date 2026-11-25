@@ -25,7 +25,10 @@ producer = None
 async def lifespan(app):
     global r, reserve, producer
 
-    r = redis.from_url(REDIS_URL)
+    # Blocking pool: under a burst, requests wait for a free connection instead of failing with
+    # "Too many connections" (the default pool raises once 100 connections are in use)
+    pool = redis.BlockingConnectionPool.from_url(REDIS_URL, max_connections=50, timeout=5)
+    r = redis.Redis(connection_pool=pool)
     reserve = r.register_script(LUA_SCRIPT)
     producer = AIOKafkaProducer(bootstrap_servers=KAFKA_BOOTSTRAP, acks="all")
     await producer.start()
@@ -34,6 +37,7 @@ async def lifespan(app):
 
     await producer.stop()
     await r.aclose()
+    await pool.aclose()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -72,8 +76,11 @@ async def create_order(req: OrderRequest):
         )
     except Exception:
         # Kafka failed after Redis took the ticket: give it back, or it is lost forever
-        await r.incr(stock_key)
-        await r.srem(buyers_key, req.user_id)
+        # MULTI/EXEC: both undo steps apply together or not at all
+        async with r.pipeline(transaction=True) as pipe:
+            pipe.incr(stock_key)
+            pipe.srem(buyers_key, req.user_id)
+            await pipe.execute()
         return JSONResponse(status_code=503, content={"error": "unavailable"})
 
     return JSONResponse(status_code=202, content={"order_id": order_id})

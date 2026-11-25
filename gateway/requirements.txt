@@ -1,4 +1,4 @@
-fastapi
-uvicorn[standard]
-redis
-aiokafka
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+redis==8.2.0
+aiokafka==0.15.0
