@@ -126,3 +126,44 @@ Table `orders(order_id UUID PRIMARY KEY, user_id, item_id, created_at)`. Consume
 ## Configuration
 
 All tunable values live in `.env` (`ITEM_ID`, `STOCK`, topic name and partition count, Postgres credentials).
+
+## Run on Kubernetes
+
+The same system on a local minikube cluster, with Kafka run by the [Strimzi](https://strimzi.io) operator (single KRaft node, ephemeral storage). Run everything in PowerShell from the project folder.
+
+### Set up the cluster
+
+Needs Docker Desktop, [minikube](https://minikube.sigs.k8s.io) and kubectl (Docker Desktop ships one). The profile below takes 4 CPUs and 8 GB, so Docker must report more than 8 GB of memory:
+
+```powershell
+docker info --format '{{.NCPU}} CPUs, {{.MemTotal}} bytes RAM'
+minikube start -p flash-sale --driver=docker --container-runtime=containerd --cpus=4 --memory=8192 --kubernetes-version=v1.37.0
+kubectl config use-context flash-sale
+```
+
+Install the Strimzi 1.3.1 operator into the `flash-sale` namespace (`k8s/strimzi` pulls the pinned release YAML; server-side apply because its CRDs are too large for client-side apply), then start Kafka and the `orders` topic:
+
+```powershell
+kubectl apply -f k8s/namespace.yaml
+kubectl apply --server-side -k k8s/strimzi
+kubectl rollout status -n flash-sale deployment/strimzi-cluster-operator --timeout=300s
+kubectl apply -k k8s/
+kubectl wait -n flash-sale kafka/flash-sale --for=condition=Ready --timeout=600s
+kubectl wait -n flash-sale kafkatopic/orders --for=condition=Ready --timeout=300s
+```
+
+Check the topic from inside the broker pod; it should show `PartitionCount: 10` and `ReplicationFactor: 1`:
+
+```powershell
+kubectl exec -n flash-sale flash-sale-dual-role-0 -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic orders
+```
+
+`kubectl get kafka -n flash-sale` shows `WARNINGS True`: Strimzi warns that a single node with ephemeral storage loses its data on restart, which is fine for the demo (the compose broker does the same).
+
+### Teardown
+
+Delete the profile with everything in it:
+
+```powershell
+minikube delete -p flash-sale
+```

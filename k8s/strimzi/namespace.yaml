@@ -1,0 +1,8 @@
+# Moves the operator from the release's "myproject" namespace to flash-sale, including the
+# ServiceAccount subjects of its (Cluster)RoleBindings (the plain `namespace:` field skips those).
+apiVersion: builtin
+kind: NamespaceTransformer
+metadata:
+  name: strimzi-namespace
+  namespace: flash-sale
+setRoleBindingSubjects: allServiceAccounts
