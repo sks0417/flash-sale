@@ -3,7 +3,7 @@ kind: Deployment
 metadata:
   name: consumer
 spec:
-  replicas: 3 # 3 consumers share the 10 partitions of "orders"
+  # No replicas: KEDA scales this Deployment (k8s/consumer-scaledobject.yaml)
   selector:
     matchLabels:
       app: consumer
@@ -12,7 +12,8 @@ spec:
       labels:
         app: consumer
     spec:
-      # On SIGTERM the consumer finishes and commits its current batch, then leaves the group
+      # On SIGTERM the consumer finishes and commits its current batch, then leaves the group.
+      # The longest batch is 500 rows x PROCESS_DELAY_MS 20 = 10 s.
       terminationGracePeriodSeconds: 30
       containers:
         - name: consumer
@@ -25,6 +26,8 @@ spec:
               value: orders
             - name: GROUP_ID
               value: order-consumers
+            - name: PROCESS_DELAY_MS # simulated slow database: 20 ms per order, about 50 orders/s per consumer
+              value: "20"
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:

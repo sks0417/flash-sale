@@ -20,6 +20,8 @@ spec:
               value: http://gateway:8000
             - name: ITEM_ID
               value: ticket-1
+            - name: MODE # 100 new buyers per second for 60 s (loadtest/flash-sale.js)
+              value: sustained
           volumeMounts:
             - name: scripts
               mountPath: /scripts

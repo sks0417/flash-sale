@@ -1,0 +1,24 @@
+# KEDA scales the consumers on the consumer group's lag in "orders": one consumer per 50
+# waiting orders, from 0 (nothing waiting) up to 10 (one per partition).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: consumer
+spec:
+  scaleTargetRef:
+    name: consumer
+  pollingInterval: 5 # seconds between lag checks
+  cooldownPeriod: 30 # seconds without lag before scaling back to 0
+  minReplicaCount: 0
+  maxReplicaCount: 10
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: flash-sale-kafka-bootstrap.flash-sale.svc:9092 # KEDA runs in its own namespace
+        consumerGroup: order-consumers
+        topic: orders
+        lagThreshold: "50"
+        # activationLagThreshold stays at its default 0: any waiting order wakes the consumers from 0.
+        # Same as the consumer's auto_offset_reset: with no committed offset yet, KEDA counts every
+        # message still in the partition as lag, so a fresh group still scales up from 0.
+        offsetResetPolicy: earliest

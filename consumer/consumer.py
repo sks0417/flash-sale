@@ -15,6 +15,8 @@ KAFKA_BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 ORDERS_TOPIC = os.environ.get("ORDERS_TOPIC", "orders")
 GROUP_ID = os.environ.get("GROUP_ID", "order-consumers")
+# Simulated slow database: extra milliseconds per written row, so Kafka lag builds up (set only on Kubernetes)
+PROCESS_DELAY_MS = int(os.environ.get("PROCESS_DELAY_MS", "0"))
 
 INSERT_SQL = """
 INSERT INTO orders (order_id, user_id, item_id, created_at)
@@ -83,6 +85,7 @@ async def main():
             if not batches:
                 continue
             written, per_partition = await process_batch(pool, batches)
+            await asyncio.sleep(PROCESS_DELAY_MS * written / 1000)
             # Commit only after the rows are in Postgres: a crash before this line means redelivery,
             # and ON CONFLICT makes redelivered orders harmless.
             try:

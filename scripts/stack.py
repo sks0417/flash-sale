@@ -34,7 +34,7 @@ def load_env():
 
 ENV = load_env()
 ITEM_ID = ENV["ITEM_ID"]
-STOCK = int(ENV["STOCK"])
+STOCK = int(ENV["K8S_STOCK" if TARGET == "k8s" else "STOCK"])
 
 
 def run(*cmd):
