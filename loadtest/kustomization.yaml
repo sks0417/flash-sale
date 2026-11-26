@@ -1,0 +1,9 @@
+# Used by k8s/kustomization.yaml (Kustomize only reads files inside a kustomization's own folder)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: k6-script
+    files:
+      - flash-sale.js
+    options:
+      disableNameSuffixHash: true # k8s/k6-job.yaml is applied on its own and refers to this name

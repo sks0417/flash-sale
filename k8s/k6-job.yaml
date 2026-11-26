@@ -1,0 +1,30 @@
+# The load test. Not part of k8s/kustomization.yaml: a Job runs once, so scripts/demo.py
+# deletes and recreates it for every run. The script comes from the k6-script ConfigMap
+# (generated from loadtest/flash-sale.js by loadtest/kustomization.yaml).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: k6
+  namespace: flash-sale
+spec:
+  backoffLimit: 0 # a failed load test is a result, not something to retry
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: k6
+          image: grafana/k6:2.3.0
+          args: ["run", "/scripts/flash-sale.js"]
+          env:
+            - name: BASE_URL
+              value: http://gateway:8000
+            - name: ITEM_ID
+              value: ticket-1
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: k6-script

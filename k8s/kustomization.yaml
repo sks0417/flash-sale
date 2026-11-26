@@ -4,3 +4,9 @@ namespace: flash-sale
 resources:
   - namespace.yaml
   - kafka.yaml
+  - redis.yaml
+  - postgres.yaml
+  - gateway.yaml
+  - consumer.yaml
+  - ../db # ConfigMap postgres-init from db/init.sql
+  - ../loadtest # ConfigMap k6-script from loadtest/flash-sale.js
