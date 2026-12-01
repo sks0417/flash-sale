@@ -1,0 +1,14 @@
+# Prometheus scrapes the gateway's /metrics (prometheus-fastapi-instrumentator, gateway/app/main.py)
+# through its Service (k8s/gateway.yaml)
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: gateway
+  namespace: flash-sale
+spec:
+  selector:
+    matchLabels:
+      app: gateway
+  endpoints:
+    - port: http
+      path: /metrics

@@ -1,0 +1,19 @@
+# What Prometheus scrapes in flash-sale, and the Grafana dashboard. Apply after installing
+# kube-prometheus-stack (it creates the PodMonitor/ServiceMonitor CRDs and the monitoring
+# namespace): kubectl apply -k k8s/monitoring
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - kafka-exporter-podmonitor.yaml
+  - gateway-servicemonitor.yaml
+configMapGenerator:
+  # Grafana's dashboard sidecar loads every ConfigMap labelled grafana_dashboard: "1"
+  # (chart default, all namespaces), so the dashboard appears without any clicking
+  - name: flash-sale-dashboard
+    namespace: monitoring
+    files:
+      - flash-sale.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      disableNameSuffixHash: true

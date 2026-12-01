@@ -1,0 +1,63 @@
+# Values for the kube-prometheus-stack Helm chart 94.4.0, release "kube-prometheus-stack" in
+# namespace "monitoring" (install command in README, "Watch the dashboard").
+# Lean on purpose (the cluster has 8 GB): only Prometheus, its operator, Grafana and
+# kube-state-metrics, just what the flash-sale dashboard needs.
+
+# No alerting: no rules, no Alertmanager
+defaultRules:
+  create: false
+alertmanager:
+  enabled: false
+
+# No node or control-plane metrics (node-exporter, kubelet, API server, etcd, scheduler, ...)
+nodeExporter:
+  enabled: false
+kubernetesServiceMonitors:
+  enabled: false
+
+# Panel 4 (desired vs ready consumer pods) reads kube_deployment_* metrics; the HPA collector
+# adds kube_horizontalpodautoscaler_* for checking what KEDA's HPA asks for
+kube-state-metrics:
+  collectors:
+    - deployments
+    - horizontalpodautoscalers
+
+prometheusOperator:
+  serviceMonitor:
+    selfMonitor: false
+
+prometheus:
+  serviceMonitor:
+    selfMonitor: false
+  prometheusSpec:
+    # The demo lasts about two minutes: scrape every 5 s so the dashboard follows it closely
+    scrapeInterval: 5s
+    evaluationInterval: 5s
+    # Data only matters during a presentation; nothing is persisted (no storageSpec, emptyDir)
+    retention: 6h
+    # Select every ServiceMonitor and PodMonitor in every namespace, not only those labelled
+    # with this Helm release: the ones for the app live in flash-sale (k8s/monitoring/)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+
+grafana:
+  # Local demo credentials only
+  adminUser: admin
+  adminPassword: flash-sale
+  # The chart's built-in dashboards need the node and control-plane metrics disabled above
+  defaultDashboardsEnabled: false
+  serviceMonitor:
+    enabled: false
+  grafana.ini:
+    # Anyone with the port-forward can view dashboards without logging in; editing needs admin
+    auth.anonymous:
+      enabled: true
+      org_role: Viewer
+    # localhost:3000 opens straight on the flash-sale dashboard (the sidecar writes the
+    # ConfigMap's flash-sale.json into /tmp/dashboards)
+    dashboards:
+      default_home_dashboard_path: /tmp/dashboards/flash-sale.json
+  sidecar:
+    datasources:
+      alertmanager:
+        enabled: false

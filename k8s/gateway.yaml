@@ -39,8 +39,11 @@ apiVersion: v1
 kind: Service
 metadata:
   name: gateway
+  labels:
+    app: gateway # selected by k8s/monitoring/gateway-servicemonitor.yaml
 spec:
   selector:
     app: gateway
   ports:
-    - port: 8000
+    - name: http # the ServiceMonitor scrapes /metrics on this port
+      port: 8000

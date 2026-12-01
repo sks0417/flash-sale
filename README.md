@@ -2,7 +2,7 @@
 
 CSE 4207 final project. A flash-sale ticketing backend: the gateway reserves stock atomically in Redis, publishes orders to Kafka, and consumers write them to Postgres.
 
-Current stage: **Kubernetes with KEDA**: the Docker Compose stack (gateway, Kafka, 3 consumers, Redis, Postgres) runs end to end, and the same system runs on minikube, where KEDA scales the consumers on Kafka consumer lag (see [Run on Kubernetes](#run-on-kubernetes)).
+Current stage: **Kubernetes with KEDA**: the Docker Compose stack (gateway, Kafka, 3 consumers, Redis, Postgres) runs end to end, and the same system runs on minikube, where KEDA scales the consumers on Kafka consumer lag (see [Run on Kubernetes](#run-on-kubernetes)), with a live Grafana dashboard of the whole flash sale (see [Watch the dashboard](#watch-the-dashboard)).
 
 ## Prerequisites
 
@@ -212,6 +212,52 @@ Orders arrive at 100/s, but each consumer writes only about 50/s, so lag builds 
 
 The trigger uses `offsetResetPolicy: earliest` to match the consumer's `auto_offset_reset`. On a fresh cluster the group has no committed offsets yet, and KEDA then counts every message still in the topic as lag, so the very first orders also wake the consumers from 0. `kubectl get scaledobject -n flash-sale` shows whether the trigger is `ACTIVE`.
 
+### Watch the dashboard
+
+One Grafana dashboard shows the whole demo on one time axis (the last 5 minutes, refreshed every 5 s). It runs on the [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack) Helm chart 94.4.0 (Prometheus, Grafana and kube-state-metrics) in the `monitoring` namespace, trimmed for the 8 GB cluster: no Alertmanager, node-exporter, alert rules or control-plane metrics, a 5 s scrape interval, 6 h retention and nothing persisted (`k8s/monitoring/values.yaml`). Where the numbers come from:
+
+- Gateway: `/metrics` from [prometheus-fastapi-instrumentator](https://github.com/trallnag/prometheus-fastapi-instrumentator), scraped through `k8s/monitoring/gateway-servicemonitor.yaml`
+- Kafka: Strimzi's Kafka Exporter (`kafkaExporter` in `k8s/kafka.yaml`, deployed by `kubectl apply -k k8s/`) reports the offsets of `orders` and the lag of `order-consumers`, scraped through `k8s/monitoring/kafka-exporter-podmonitor.yaml`
+- Consumer pods: kube-state-metrics, from the chart
+
+The dashboard is `k8s/monitoring/flash-sale.json`. `k8s/monitoring/kustomization.yaml` turns it into a ConfigMap labelled `grafana_dashboard: "1"`, which Grafana's sidecar loads by itself; after editing the JSON, apply `k8s/monitoring` again and reload the page.
+
+Install [Helm](https://helm.sh) once, then open a new PowerShell window so `helm` is on the PATH:
+
+```powershell
+winget install --id Helm.Helm --version 4.3.2 --exact
+```
+
+Install the chart (a few minutes the first time, while minikube pulls the images), then the two monitors and the dashboard. The chart creates the PodMonitor/ServiceMonitor CRDs, so this order matters:
+
+```powershell
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update prometheus-community
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 94.4.0 --namespace monitoring --create-namespace --values k8s/monitoring/values.yaml --wait --timeout 10m
+kubectl apply -k k8s/monitoring
+```
+
+On a cluster deployed before the dashboard existed, redo [Deploy](#deploy) first: rebuild the gateway image, `kubectl apply -k k8s/` and `kubectl rollout restart -n flash-sale deployment/gateway`, so the gateway serves `/metrics` and the Kafka Exporter runs.
+
+Open Grafana through a port-forward in its own PowerShell window and leave it running:
+
+```powershell
+kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80
+```
+
+Then open <http://localhost:3000/d/flash-sale?kiosk>. No login is needed: visitors are anonymous viewers, and plain <http://localhost:3000> opens on this dashboard too. To edit, sign in as `admin` / `flash-sale` (local demo credentials). `?kiosk` hides Grafana's menus for the projector (Esc leaves it); add `&theme=light` in a bright room, and zoom the browser (Ctrl +) if the back row can't read it.
+
+Start the demo as in [Run the demo](#run-the-demo). What the panels show (numbers from a test run):
+
+| Panel | What it shows | During the demo |
+|---|---|---|
+| ① Gateway requests per second | `POST /orders` answers per second, stacked by status: 202 accepted (blue), 409 rejected (red) | climbs to 100/s; blue until the 5000 tickets are gone about 50 s in, then red until k6 stops at 60 s |
+| ② Orders per second into vs out of Kafka | produced into `orders` (blue) vs consumed and committed by `order-consumers` (aqua) | produced holds 100/s; consumed starts about 15 s late, overtakes it (up to about 150/s) while the consumers catch up, then the two run together and drop to 0 |
+| ③ Consumer lag | orders waiting in Kafka for `order-consumers`, all 10 partitions | rises to about 1200 in the first 15 s, down to a handful about 40 s in, 0 once the sale ends |
+| ④ Consumer pods | replicas KEDA/HPA set on deployment `consumer` (dashed yellow) vs pods ready (aqua) | 0 → 1 → 4 → 8 → 10 within 45 s, back to 0 about 30 s after the lag hits 0 |
+
+Rates are averaged over the last 20 s (four scrapes), so the curves trail the real changes by a few seconds; in panel ① the blue band hands over to red gradually while the top edge stays at about 100/s. Hovering a panel shows the same moment in all four. On a fresh cluster the very first run shows no lag in panel ③ until the first consumer has committed, because before that the group has no offsets for the exporter to compare (KEDA computes its own lag, so scaling is not affected). For the raw numbers, `kubectl port-forward -n monitoring svc/kube-prometheus-stack-prometheus 9090:9090` opens Prometheus on <http://localhost:9090>.
+
 ### Teardown
 
 Delete the profile with everything in it:
@@ -219,3 +265,5 @@ Delete the profile with everything in it:
 ```powershell
 minikube delete -p flash-sale
 ```
+
+To remove only the monitoring stack: `kubectl delete -k k8s/monitoring`, then `helm uninstall kube-prometheus-stack -n monitoring`.

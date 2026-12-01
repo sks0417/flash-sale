@@ -38,6 +38,13 @@ spec:
       auto.create.topics.enable: false
   entityOperator:
     topicOperator: {}
+  # Prometheus metrics for the dashboard: offsets of "orders" (produced), committed offsets and
+  # lag of "order-consumers" (consumed, lag). Scraped by k8s/monitoring/kafka-exporter-podmonitor.yaml.
+  kafkaExporter:
+    topicRegex: orders
+    groupRegex: order-consumers
+    # Keep reporting the group's offsets and lag while KEDA has scaled it to 0 consumers
+    showAllOffsets: true
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic

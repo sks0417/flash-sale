@@ -1,0 +1,29 @@
+# Prometheus scrapes Strimzi's Kafka Exporter (enabled in k8s/kafka.yaml), which reports the
+# offsets of topic "orders" and the lag of group "order-consumers". Adapted from Strimzi's
+# examples/metrics/prometheus-install/pod-monitors/kafka-resources-metrics.yaml, narrowed to
+# the exporter pod (the broker itself exposes no metrics here).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kafka-exporter
+  namespace: flash-sale
+  labels:
+    app: strimzi
+spec:
+  selector:
+    matchLabels:
+      strimzi.io/name: flash-sale-kafka-exporter
+  podMetricsEndpoints:
+    - path: /metrics
+      port: tcp-prometheus
+      relabelings:
+        - separator: ;
+          regex: __meta_kubernetes_pod_label_(strimzi_io_.+)
+          replacement: $1
+          action: labelmap
+        - sourceLabels: [__meta_kubernetes_pod_name]
+          separator: ;
+          regex: (.*)
+          targetLabel: kubernetes_pod_name
+          replacement: $1
+          action: replace

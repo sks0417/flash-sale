@@ -9,6 +9,7 @@ import redis.asyncio as redis
 from aiokafka import AIOKafkaProducer
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
 from pydantic import BaseModel
 
 KAFKA_BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
@@ -41,6 +42,14 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+
+# Prometheus metrics on GET /metrics (scraped on Kubernetes, see k8s/monitoring/). Exact status codes
+# instead of "2xx"/"4xx", so the dashboard can tell 202 accepted from 409 rejected; probes and
+# scrapes are not counted as requests.
+Instrumentator(
+    should_group_status_codes=False,
+    excluded_handlers=["/metrics", "/healthz"],
+).instrument(app).expose(app, include_in_schema=False)
 
 
 class OrderRequest(BaseModel):
